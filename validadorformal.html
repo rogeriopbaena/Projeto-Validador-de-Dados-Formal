@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Validador de Dados Formal Interativo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chosen Palette: Academic Neutral (Slate, Emerald, Rose) -->
+    <!-- Application Structure Plan: Uma SPA orientada a tarefas com uma navegação principal para selecionar um dos 9 campos de validação. A visão principal apresenta um validador interativo em tempo real, uma interface com abas para explorar os formalismos (Regex, AFD, Gramática) e casos de teste clicáveis. Esta estrutura foi escolhida para transformar o relatório linear em uma ferramenta de aprendizado interativa e não linear, permitindo aos usuários explorar e testar as regras em qualquer ordem e receber feedback imediato. -->
+    <!-- Visualization & Content Choices: 
+    - Report Info: 9 regras de validação -> Goal: Teste Interativo -> Viz/Presentation: Campo de entrada com feedback em tempo real -> Interaction: Digitação do usuário -> Justification: Demonstração tangível das regras de regex -> Library/Method: Vanilla JS.
+    - Report Info: Formalismos (Regex, AFD, GR) -> Goal: Organizar/Informar -> Viz/Presentation: Exibição de conteúdo em abas -> Interaction: Clicar nas abas -> Justification: Previne sobrecarga de informação, permite aprendizado focado -> Library/Method: Vanilla JS.
+    - Report Info: Descrição textual do AFD -> Goal: Visualizar uma máquina de estados -> Viz/Presentation: Estrutura similar a um diagrama usando divs HTML e CSS para estados e transições -> Interaction: Estático -> Justification: Fornece um fluxo visual claro sem usar SVG/Mermaid (proibidos) -> Library/Method: HTML/Tailwind CSS.
+    - Report Info: Tabela de casos de teste -> Goal: Engajar/Simplificar Testes -> Viz/Presentation: Listas clicáveis -> Interaction: Clicar em um item preenche o validador -> Justification: Reduz o esforço do usuário e demonstra casos válidos/inválidos rapidamente -> Library/Method: Vanilla JS.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .tab-active {
+            border-bottom-color: #10b981;
+            color: #1f2937;
+            font-weight: 600;
+        }
+        .tab-inactive {
+            border-bottom-color: transparent;
+            color: #6b7280;
+        }
+        .state {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            border: 2px solid #6b7280;
+        }
+        .state.initial {
+            border-color: #059669;
+            background-color: #d1fae5;
+        }
+        .state.final {
+            border-color: #059669;
+            border-width: 3px;
+        }
+        .arrow {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            margin: 0 8px;
+            min-width: 40px;
+        }
+        .arrow span {
+            font-size: 0.75rem;
+            background-color: #f3f4f6;
+            padding: 0 4px;
+            border-radius: 4px;
+            margin-bottom: 2px;
+        }
+        .arrow::after {
+            content: '→';
+            font-size: 2rem;
+            color: #6b7280;
+        }
+        .scroll-container {
+            display: flex;
+            overflow-x: auto;
+            padding-bottom: 1rem;
+            scrollbar-width: thin;
+            scrollbar-color: #a1a1aa #f1f5f9;
+        }
+        .scroll-container::-webkit-scrollbar {
+            height: 8px;
+        }
+        .scroll-container::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 10px;
+        }
+        .scroll-container::-webkit-scrollbar-thumb {
+            background-color: #a1a1aa;
+            border-radius: 10px;
+            border: 2px solid #f1f5f9;
+        }
+        .loader {
+            width: 20px;
+            height: 20px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #3498db;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-slate-900">Projeto Validador de Dados Formal</h1>
+            
+        <section id="intro" class="bg-white p-6 rounded-lg shadow-sm mb-8 max-w-4xl mx-auto">
+            <h2 class="text-2xl font-semibold mb-3 text-slate-900">Introdução</h2>
+            <p class="text-slate-700 leading-relaxed">
+                Esta aplicação transforma o relatório técnico em uma ferramenta prática, permitindo a exploração e o teste em tempo real das regras de validação para diversos campos de dados. Agora com recursos de Inteligência Artificial da API do Gemini, você pode gerar novos exemplos e obter explicações detalhadas sobre as expressões regulares.
+            </p>
+        </section>
+
+        <main class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <aside class="lg:col-span-3">
+                <div class="bg-white p-4 rounded-lg shadow-sm sticky top-8">
+                    <h3 class="font-semibold mb-4 text-slate-900 border-b pb-2">Campos de Validação</h3>
+                    <nav id="field-nav" class="flex flex-wrap lg:flex-col gap-2">
+                    </nav>
+                </div>
+            </aside>
+
+            <div id="content-area" class="lg:col-span-9">
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const validationData = {
+            nome: {
+                title: 'Nome',
+                spec: 'Deve receber o nome e o sobrenome separados por um espaço. O primeiro símbolo de cada parte deve pertencer ao alfabeto Γ (maiúsculas) e os demais ao Σ (minúsculas).',
+                regex: /^[A-Z][a-z]+ [A-Z][a-z]+$/,
+                afd: [{ type: 'state', label: 'q0', initial: true }, { type: 'arrow', label: 'Γ' }, { type: 'state', label: 'q1' }, { type: 'arrow', label: 'Σ (loop)' }, { type: 'arrow', label: ' ' }, { type: 'state', label: 'q2' }, { type: 'arrow', label: 'Γ' }, { type: 'state', label: 'q3' }, { type: 'arrow', label: 'Σ (loop)' }, { type: 'state', label: 'q4', final: true }, ],
+                gr: `S → Γ A<br>A → Σ A | Σ B<br>B → ' ' C<br>C → Γ D<br>D → Σ D | Σ`,
+                tests: {
+                    valid: ["Ada Lovelace", "Grace Hopper"],
+                    invalid: ["ada lovelace", "AdaLovelace", "Ada 1", " Ada Lovelace"]
+                }
+            },
+            email: {
+                title: 'E-mail',
+                spec: 'Deve conter exatamente um símbolo \'@\', não podendo iniciar ou terminar com ele. A cadeia deve terminar obrigatorariamente com a sequência ".br" e possuir pelo menos um símbolo do alfabeto Σ entre o \'@\' e o ".br".',
+                regex: /^[a-zA-Z0-9._%+-]+@[a-z]+\.br$/,
+                afd: [{ type: 'state', label: 'q0', initial: true }, { type: 'arrow', label: 'usuário (loop)' }, { type: 'arrow', label: '@' }, { type: 'state', label: 'q1' }, { type: 'arrow', label: 'Σ' }, { type: 'state', label: 'q2' }, { type: 'arrow', label: 'Σ (loop)' }, { type: 'arrow', label: '.' }, { type: 'state', label: 'q3' }, { type: 'arrow', label: 'b' }, { type: 'state', label: 'q4' }, { type: 'arrow', label: 'r' }, { type: 'state', label: 'q5', final: true }, ],
+                gr: `S → (Σ ∪ Γ ∪ N ∪ {'.', '_', '%', '+', '-'})S | (Σ ∪ Γ ∪ N ∪ {'.', '_', '%', '+', '-'})A<br>A → @B<br>B → ΣC<br>C → ΣC | ΣD<br>D → .E<br>E → bF<br>F → r`,
+                tests: {
+                    valid: ["teste@uepa.br", "c.comp@a.br"],
+                    invalid: ["teste@uepa.com", "teste@.br", "@uepa.br", "teste@uepa.br "]
+                }
+            },
+            senha: {
+                title: 'Senha',
+                spec: 'A cadeia deve ter comprimento exatamente igual a 8. Pode conter símbolos de Σ, Γ e N. É obrigatório que contenha pelo menos um símbolo de Γ e um símbolo de N. Não são permitidos símbolos especiais.',
+                regex: /^(?=.*[A-Z])(?=.*[0-9])[a-zA-Z0-9]{8}$/,
+                afd: `A ER utilizada para a senha emprega <i>lookaheads</i>, que são construções de expressões regulares estendidas, não pertencentes à classe das linguagens regulares puras. Consequentemente, não é trivial representar esta linguagem com um AFD ou GR simples.`,
+                gr: `A modelagem formal exigiria a intersecção de três linguagens (tamanho 8, contém maiúscula, contém número), resultando em um autômato e gramática excessivamente complexos.`,
+                tests: {
+                    valid: ["Abc12345", "987654Xz"],
+                    invalid: ["12345678", "abcdefgh", "Abc1234", "Abc1234@"]
+                }
+            },
+            cpf: {
+                title: 'CPF',
+                spec: 'A cadeia é constituída de 11 símbolos do alfabeto N. Deve conter um símbolo \'.\' entre o terceiro e o quarto símbolo e entre o sexto e o sétimo. Adicionalmente, deve haver um símbolo \'-\' entre o nono e o décimo símbolo.',
+                regex: /^\d{3}\.\d{3}\.\d{3}-\d{2}$/,
+                afd: `O AFD é estritamente linear, com 15 estados. Cada transição consome exatamente um caractere da entrada (dígito, '.', ou '-'), avançando para o próximo estado até atingir o estado final.`,
+                gr: `S → N A, A → N B, B → N C, C → .D, D → N E, E → N F, F → N G, G → .H, H → N I, I → N J, J → N K, K → -L, L → N M, M → N`,
+                tests: {
+                    valid: ["123.456.789-00"],
+                    invalid: ["12345678900", "123.456.789--00", "123.456,789-00"]
+                }
+            },
+            rg: {
+                title: 'RG',
+                spec: 'Constituído de 7 símbolos do alfabeto N, com um símbolo \'-\' posicionado entre o sexto e o sétimo símbolo.',
+                regex: /^\d{6}-\d$/,
+                afd: `Similar ao CPF, é um AFD linear com 9 estados que valida a sequência de seis dígitos, um hífen e um dígito final.`,
+                gr: `S → N A, A → N B, B → N C, C → N D, D → N E, E → N F, F → -G, G → N`,
+                tests: {
+                    valid: ["123456-7"],
+                    invalid: ["1234567", "123456-a", " 123456-7"]
+                }
+            },
+            telefone: {
+                title: 'Telefone',
+                spec: 'O formato da cadeia deve ser (xx) xxxxx-xxxx, onde x ∈ N.',
+                regex: /^\(\d{2}\) \d{5}-\d{4}$/,
+                afd: `Um AFD linear que valida a sequência exata de 15 caracteres, incluindo parênteses, espaço e hífen.`,
+                gr: `S → (A, A → N B, B → N C, C → )D, D → ' ' E, E → N F, F → N G, G → N H, H → N I, I → N J, J → -K, K → N L, L → N M, M → N O, O → N`,
+                tests: {
+                    valid: ["(91) 98765-4321"],
+                    invalid: ["91987654321", "(91)98765-4321", "(91) 8765-4321"]
+                }
+            },
+             cep: {
+                title: 'CEP',
+                spec: 'O formato da cadeia deve ser xx.xxx-xxx, onde x ∈ N.',
+                regex: /^\d{2}\.\d{3}-\d{3}$/,
+                afd: `AFD linear com 10 estados para validar a estrutura NN.NNN-NNN.`,
+                gr: `S → N A, A → N B, B → .C, C → N D, D → N E, E → N F, F → -G, G → N H, H → N I, I → N`,
+                tests: {
+                    valid: ["66.000-123"],
+                    invalid: ["66000-123", "66.000123", "66.000-123a"]
+                }
+            },
+            data_horario: {
+                title: 'Data e Horário',
+                spec: 'As sentenças devem seguir a forma dd/mm/aaaa hh:mm:ss, onde todos os componentes são símbolos de N.',
+                regex: /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/,
+                afd: `Um AFD linear com 20 estados que reconhece a sequência de dígitos e separadores ('/', 'espaço', ':').`,
+                gr: `Segue a mesma estrutura linear das gramáticas anteriores, com produções para cada símbolo na ordem correta.`,
+                tests: {
+                    valid: ["02/09/2025 08:00:00"],
+                    invalid: ["2/9/2025 08:00", "02-09-2025 08:00:00"]
+                }
+            },
+            ponto_flutuante: {
+                title: 'Ponto Flutuante',
+                spec: 'A cadeia pode começar com + ou - (ou nenhum), seguido por pelo menos um dígito de N. Pode conter um separador . ou ,, que, se presente, deve ser seguido por pelo menos um dígito de N. Números inteiros também são aceitos.',
+                regex: /^[+-]?\d+([.,]\d+)?$/,
+                afd: `O AFD possui um estado inicial que pode transicionar para um estado intermediário com + ou -, ou direto para um estado de aceitação com um dígito. Este estado de aceitação (para inteiros) pode ter um laço para mais dígitos ou transicionar para um estado de processamento decimal com . ou ,, que por sua vez leva a um estado final após receber pelo menos um dígito.`,
+                gr: `S → +A | -A | NA | NB<br>A → NA | NB<br>B → .C | ,C | ε<br>C → ND | N<br>D → ND | N`,
+                tests: {
+                    valid: ["-10.5", "+200,75", "42"],
+                    invalid: ["10.", ",5", "++10", "- 2"]
+                }
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const navContainer = document.getElementById('field-nav');
+            const contentArea = document.getElementById('content-area');
+            let currentField = Object.keys(validationData)[0];
+
+            async function callGemini(prompt, isJson = false) {
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+                
+                let payload = {
+                    contents: [{ parts: [{ text: prompt }] }],
+                };
+
+                if (isJson) {
+                    payload.generationConfig = {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                "valid": { "type": "ARRAY", "items": { "type": "STRING" } },
+                                "invalid": { "type": "ARRAY", "items": { "type": "STRING" } }
+                            }
+                        }
+                    };
+                }
+
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`API Error: ${response.statusText}`);
+                    }
+
+                    const result = await response.json();
+                    const content = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (!content) throw new Error("Resposta da API vazia ou malformada.");
+                    return content;
+
+                } catch (error) {
+                    console.error("Erro ao chamar a API do Gemini:", error);
+                    return "Desculpe, ocorreu um erro ao contatar a IA. Tente novamente mais tarde.";
+                }
+            }
+
+            function renderNav() {
+                navContainer.innerHTML = '';
+                Object.keys(validationData).forEach(key => {
+                    const data = validationData[key];
+                    const button = document.createElement('button');
+                    button.dataset.field = key;
+                    button.textContent = data.title;
+                    const baseClasses = 'w-full lg:w-auto text-left px-4 py-2 rounded-md transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-400';
+                    button.className = `${baseClasses} ${key === currentField ? 'bg-emerald-500 text-white font-semibold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}`;
+                    navContainer.appendChild(button);
+                });
+            }
+
+            function renderContent() {
+                const data = validationData[currentField];
+                
+                const afdHtml = Array.isArray(data.afd) 
+                    ? `<div class="scroll-container"><div class="flex items-center p-2">${data.afd.map(item => {
+                        if (item.type === 'state') return `<div class="state ${item.initial ? 'initial' : ''} ${item.final ? 'final' : ''}">${item.label}</div>`;
+                        if (item.type === 'arrow') return `<div class="arrow"><span>${item.label}</span></div>`;
+                      }).join('')}</div></div>`
+                    : `<p class="text-slate-600 italic">${data.afd}</p>`;
+
+                contentArea.innerHTML = `
+                    <div class="bg-white p-6 rounded-lg shadow-sm">
+                        <h2 class="text-2xl font-bold mb-4 text-emerald-600">${data.title}</h2>
+                        <div class="relative mb-6">
+                            <input type="text" id="validator-input" placeholder="Digite aqui para testar..." class="w-full p-3 border-2 border-slate-300 rounded-lg transition-all duration-200 focus:border-emerald-500 focus:ring-emerald-500 text-lg">
+                            <div id="validator-status" class="absolute right-3 top-1/2 -translate-y-1/2 text-2xl"></div>
+                        </div>
+                        <div>
+                            <div class="border-b border-slate-200 mb-4">
+                                <nav id="tabs" class="flex -mb-px flex-wrap">
+                                    <button data-tab="spec" class="tab-btn py-3 px-4 border-b-2 tab-active">Regras e Regex</button>
+                                    <button data-tab="afd" class="tab-btn py-3 px-4 border-b-2 tab-inactive">Autômato Finito (AFD)</button>
+                                    <button data-tab="gr" class="tab-btn py-3 px-4 border-b-2 tab-inactive">Gramática Regular (GR)</button>
+                                </nav>
+                            </div>
+                            <div id="tab-content" class="p-4 bg-slate-50 rounded-md min-h-[150px]"></div>
+                        </div>
+                    </div>
+                   
+                        </div>
+                        <p class="text-sm text-slate-500 mb-4">Clique em um exemplo para preencher o campo de teste acima.</p>
+                        <div id="test-cases-container" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <h4 class="font-semibold text-emerald-700 mb-2">Entradas Válidas</h4>
+                                <ul id="valid-tests" class="space-y-2"></ul>
+                            </div>
+                            <div>
+                                <h4 class="font-semibold text-rose-700 mb-2">Entradas Inválidas</h4>
+                                <ul id="invalid-tests" class="space-y-2"></ul>
+                            </div>
+                        </div>
+                    </div>`;
+                
+                populateTestCases();
+                switchTab('spec');
+                attachListeners();
+            }
+            
+            function populateTestCases() {
+                const data = validationData[currentField];
+                const validList = document.getElementById('valid-tests');
+                const invalidList = document.getElementById('invalid-tests');
+                validList.innerHTML = data.tests.valid.map(t => `<li class="test-case cursor-pointer p-2 bg-emerald-50 hover:bg-emerald-100 rounded text-emerald-800 font-mono text-sm">${t}</li>`).join('');
+                invalidList.innerHTML = data.tests.invalid.map(t => `<li class="test-case cursor-pointer p-2 bg-rose-50 hover:bg-rose-100 rounded text-rose-800 font-mono text-sm">${t}</li>`).join('');
+                attachTestCaseListeners();
+            }
+            
+            function switchTab(tabKey) {
+                const tabContent = document.getElementById('tab-content');
+                document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.replace('tab-active', 'tab-inactive'));
+                document.querySelector(`[data-tab="${tabKey}"]`).classList.replace('tab-inactive', 'tab-active');
+                
+                const data = validationData[currentField];
+                let content = '';
+                switch (tabKey) {
+                    case 'spec':
+                        content = `
+                            <p class="text-slate-700 mb-4">${data.spec}</p>
+                            <p class="font-mono bg-slate-200 p-3 rounded text-slate-800 text-sm break-words">${data.regex.toString()}</p>
+                            <div class="mt-4">
+                                <button id="explain-regex-btn" class="bg-slate-600 text-white px-3 py-1.5 rounded-md text-sm font-semibold hover:bg-slate-700 transition-colors flex items-center gap-2">
+                                    ✨ Explicar Expressão
+                                </button>
+                                <div id="regex-explanation" class="mt-3 p-3 bg-white border border-slate-200 rounded-md text-slate-700 text-sm leading-relaxed hidden"></div>
+                            </div>`;
+                        break;
+                    case 'afd':
+                         const afdHtml = Array.isArray(data.afd) 
+                            ? `<div class="scroll-container"><div class="flex items-center p-2">${data.afd.map(item => {
+                                if (item.type === 'state') return `<div class="state ${item.initial ? 'initial' : ''} ${item.final ? 'final' : ''}">${item.label}</div>`;
+                                if (item.type === 'arrow') return `<div class="arrow"><span>${item.label}</span></div>`;
+                            }).join('')}</div></div>`
+                            : `<p class="text-slate-600 italic">${data.afd}</p>`;
+                        content = afdHtml;
+                        break;
+                    case 'gr':
+                        content = `<p class="font-mono text-slate-700 leading-relaxed">${data.gr}</p>`;
+                        break;
+                }
+                tabContent.innerHTML = content;
+                if(tabKey === 'spec') attachExplainListener();
+            }
+            
+            function attachListeners() {
+                document.getElementById('tabs').addEventListener('click', e => {
+                    if (e.target.dataset.tab) switchTab(e.target.dataset.tab);
+                });
+                attachInputListener();
+                attachGenerateExamplesListener();
+            }
+            
+            function attachExplainListener(){
+                const explainBtn = document.getElementById('explain-regex-btn');
+                const explanationDiv = document.getElementById('regex-explanation');
+                explainBtn.addEventListener('click', async () => {
+                    explanationDiv.classList.remove('hidden');
+                    explanationDiv.innerHTML = '<div class="flex items-center gap-2"><div class="loader"></div><span>Analisando com a IA...</span></div>';
+                    explainBtn.disabled = true;
+
+                    const data = validationData[currentField];
+                    const prompt = `Explique esta expressão regular em português, de forma simples e didática, quebrando-a em componentes: ${data.regex.toString()}`;
+                    const explanation = await callGemini(prompt);
+                    explanationDiv.innerHTML = explanation.replace(/\n/g, '<br>');
+
+                    explainBtn.disabled = false;
+                });
+            }
+
+            function attachGenerateExamplesListener() {
+                const genBtn = document.getElementById('generate-examples-btn');
+                genBtn.addEventListener('click', async () => {
+                    const originalText = genBtn.innerHTML;
+                    genBtn.innerHTML = '<div class="loader"></div>';
+                    genBtn.disabled = true;
+
+                    const data = validationData[currentField];
+                    const prompt = `Para a regra de validação "${data.spec}" que usa a regex ${data.regex.toString()}, gere 3 novos exemplos válidos e 3 novos exemplos inválidos que testem casos extremos. Retorne um objeto JSON com duas chaves: "valid" e "invalid", cada uma contendo um array de strings.`;
+                    
+                    try {
+                        const response = await callGemini(prompt, true);
+                        const newExamples = JSON.parse(response);
+
+                        const validList = document.getElementById('valid-tests');
+                        newExamples.valid.forEach(ex => {
+                            const li = document.createElement('li');
+                            li.className = "test-case cursor-pointer p-2 bg-emerald-50 hover:bg-emerald-100 rounded text-emerald-800 font-mono text-sm";
+                            li.textContent = ex;
+                            validList.appendChild(li);
+                        });
+
+                        const invalidList = document.getElementById('invalid-tests');
+                        newExamples.invalid.forEach(ex => {
+                             const li = document.createElement('li');
+                            li.className = "test-case cursor-pointer p-2 bg-rose-50 hover:bg-rose-100 rounded text-rose-800 font-mono text-sm";
+                            li.textContent = ex;
+                            invalidList.appendChild(li);
+                        });
+                        
+                        attachTestCaseListeners();
+                    } catch (e) {
+                         console.error("Erro ao processar exemplos da IA:", e);
+                         const container = document.getElementById('test-cases-container');
+                         container.insertAdjacentHTML('afterend', '<p class="text-rose-600 text-sm mt-2">Falha ao gerar novos exemplos.</p>');
+                    }
+
+                    genBtn.innerHTML = originalText;
+                    genBtn.disabled = false;
+                });
+            }
+
+            function validateInput(inputElement, regex, statusElement) {
+                const value = inputElement.value;
+                statusElement.innerHTML = '';
+                inputElement.classList.remove('border-emerald-500', 'border-rose-500');
+                if (value === '') {
+                    inputElement.classList.add('border-slate-300');
+                    return;
+                }
+                const isValid = regex.test(value);
+                statusElement.innerHTML = isValid ? '✔️' : '❌';
+                statusElement.title = isValid ? 'Válido' : 'Inválido';
+                inputElement.classList.add(isValid ? 'border-emerald-500' : 'border-rose-500');
+            }
+
+            function attachInputListener() {
+                const input = document.getElementById('validator-input');
+                const status = document.getElementById('validator-status');
+                const regex = validationData[currentField].regex;
+                input.addEventListener('input', () => validateInput(input, regex, status));
+            }
+
+            function attachTestCaseListeners() {
+                document.querySelectorAll('.test-case').forEach(item => {
+                    item.addEventListener('click', () => {
+                        const input = document.getElementById('validator-input');
+                        input.value = item.textContent;
+                        input.dispatchEvent(new Event('input'));
+                    });
+                });
+            }
+
+            navContainer.addEventListener('click', e => {
+                const field = e.target.dataset.field;
+                if (field && field !== currentField) {
+                    currentField = field;
+                    renderNav();
+                    renderContent();
+                }
+            });
+
+            renderNav();
+            renderContent();
+        });
+    </script>
+
+</body>
+</html>
+
