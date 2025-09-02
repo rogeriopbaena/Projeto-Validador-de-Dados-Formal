@@ -31,7 +31,7 @@ Como esta é uma aplicação auto-contida em um único arquivo, não há necessi
 
 Clone ou baixe este repositório:
 
-git clone [https://github.com/seu-usuario/seu-repositorio.git](https://github.com/seu-usuario/seu-repositorio.git)
+git clone [https://github.com/seu-usuario/seu-repositorio.git]([https://github.com/seu-usuario/seu-repositorio.git](https://github.com/rogeriopbaena?tab=repositories)
 
 Abra o arquivo:
 Navegue até a pasta do projeto e abra o arquivo validador_formal_interativo.html diretamente no seu navegador de preferência (Google Chrome, Firefox, etc.).
